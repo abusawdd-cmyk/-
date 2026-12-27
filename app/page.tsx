@@ -82,6 +82,11 @@ export default function Home() {
       return;
     }
 
+    if (receipt.size > 5 * 1024 * 1024) {
+      setNotice("حجم الإيصال يجب ألا يتجاوز 5 ميجابايت");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -93,19 +98,14 @@ export default function Home() {
         return;
       }
 
-      const filePath = `${user.id}/${Date.now()}-${receipt.name.replace(/[^a-zA-Z0-9.-]/g,"_")}`;
+      const safeName = receipt.name.replace(/[^a-zA-Z0-9.-]/g,"_");
+      const filePath = `${user.id}/${Date.now()}-${safeName}`;
 
       const {error:uploadError} = await supabase.storage
         .from("receipts")
         .upload(filePath,receipt,{upsert:false});
 
-      if (uploadError) {
-        throw new Error("تعذر رفع الإيصال. تأكد من إنشاء مساحة التخزين receipts.");
-      }
-
-      const {data:receiptData} = supabase.storage
-        .from("receipts")
-        .getPublicUrl(filePath);
+      if (uploadError) throw uploadError;
 
       const {error:orderError} = await supabase.from("orders").insert({
         user_id:user.id,
@@ -121,10 +121,13 @@ export default function Home() {
         currency:"SAR",
         payment_method:paymentMethod,
         payment_status:"pending",
-        receipt_url:receiptData.publicUrl
+        receipt_url:filePath
       });
 
-      if (orderError) throw orderError;
+      if (orderError) {
+        await supabase.storage.from("receipts").remove([filePath]);
+        throw orderError;
+      }
 
       setCart([]);
       setCheckoutOpen(false);
